@@ -1,0 +1,253 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{placeins}
+\newcommand{\tab}{\hspace*{2em}}
+
+\title{Bias Breaker}
+\author{Nykolas Rekasius}
+\date{May 2025}
+
+\begin{document}
+
+\maketitle
+
+\section{Purpose}
+\tab Written work, such as papers or essays, is very flexible. It allows individuals to use natural language to express complex ideas beyond what could be represented by numerical answers. However, writing is much harder to evaluate. In educational settings, the task of evaluating students requires distilling their work down to numerical representations. This is a much simpler task for numerical answers, as there is often a single mapping from a correct answer to a perfect grade. The flexibility offered by written work comes from the larger domain of correct answers that could map to a perfect grade. There are an infinite number of possible ways to arrange words, so theoretically the domain is infinite.\\
+\tab Though there exist Scantrons for multiple choice exams and even sophisticated autograders for coding assignments, written work remains graded by hand. Human involvement in the essay grading process provides flexibility, allowing instructors to properly assess abstract concepts such as argument clarity and artistic prose. However, it is impossible to establish a priori all possible mappings from word combinations to grades. The assigned grade of a written work depends on individual interpretation of abstract concepts, ideally outlined in a rubric. It is up to the instructor, to the best of their abilities, to consistently interpret the rubric in assigning grades. However, human involvement introduces the potential for human error. Due to the subjective nature of the task, there is a natural noise to grading.\\
+\tab All humans have internal biases that predispose them to certain opinions. Opinions are generally useful, they help define who we are as individuals. These opinions lead us to make certain decisions over others, such as waking up early or staying up late. These opinions may also influence our interpretations of written work. However, they can often go unnoticed. In this project, I aim to create an autograder for written work. The guiding principle of this work is to utilize machine learning methods that are easily interpretable. The purpose of the autograder is to act as a supplementary tool for instructors. The model can be trained on papers after they have been assigned grades. The instructor can then see how closely certain linguistic properties correlate with grades. In subsequent years, the instructor can use the model to identify specific submissions for which the predicted grade differs significantly from that assigned. In this way, the tool can be used to identify and potentially correct for the impacts of internal biases in assigning grades to written work.
+
+\section{Preliminaries}
+\tab Decision trees produce predictions for an outcome variable Y by traversing a tree graph. Each non-terminal node of the tree graph contains a feature X and a threshold value of X that together determine which child node to traverse to. Traversal of the tree terminates at a leaf node, each of which represents the predicted value of the outcome variable Y. For my analysis, I am using categorical decision trees, thus each leaf node represents the predicted category for the input. I am training my decision trees using the Sci-kit learn implementation with the entropy minimization criterion\cite{scikit-learn}.\\
+\tab Entropy is a measure that represents the uniformity of the data:
+\[
+H([d]) = -\sum_c p_c \log_2(p_c)
+\]
+In every layer of training, the entropy loss is calculated for splits of the data on every possible threshold value for each feature. The feature and threshold value with the greatest reduction in entropy is then chosen. The model continues building the tree up to the depth specified by the maximum depth parameter, or stops if a split isolates a single data point.\\
+\tab Random forests are an ensemble learning method that combine multiple decision trees. Each decision tree in the ensemble is traversed to make a prediction, as described above. Each prediction is then counted, and the final overall prediction is decided by majority vote. Random forests are trained using bootstrapping. The data is sampled randomly, but with replacement. The result is a data sample that is the same size as the original dataset but with  values potentially left out or repeated. The number of trees trained is determined by the n estimators parameter. Each tree is trained similarly to a regular decision tree, except at each split only a random subset of features, determined by the max features parameter, is evaluated. I am also using the Sci-kit learn implementation of random forests\cite{scikit-learn}.
+
+\section{Data and Pre-Processing}
+\tab For this project I used the dataset from the Learning Agency Lab Automated Essay Scoring 2.0 competition\cite{learning-agency-lab-automated-essay-scoring-2}. The dataset includes 17,307 student essays, each scored on a scale of 1-6, according to a holistic grading rubric. In the absence of other data, I implemented various natural language processing techniques to gather numerical information about the essays.\\
+\tab There were two main criteria for selecting features: they had to be representative of qualities of good writing, and/or they had to reflect potential sources of bias. In consultation with professors at Williams College, relevance, clarity, persuasiveness, and originality were mentioned as qualities of strong written assessments. Since the dataset essays were based on different prompts, which were not provided, it was difficult to evaluate the relevance of the arguments. Originality was another challenging metric to capture because it required distinguishing between semantic and syntactic similarity across all essays and potentially even among external sources. As such, I focused on evaluating the clarity and persuasiveness of the essays. Clarity was represented by sentence coherence and readability. Perhaps shorter, more common words would be more readable, and thus result in more successful essays. Persuasiveness was evaluated by sophistication and argument strength. Perhaps essays with more adverbs and words with stronger valence would be more passionately argued.\\
+\tab I used the SpaCy natural language processing library to tokenize sentences and words\cite{spacy2}. From there I was able to calculate the total sentence and word counts, as well as average sentence lengths and average word lengths for each essay. I used the VADER sentiment intensity analyzer tool to calculate the overall valence of words in each essay\cite{C.2014}. I also used SpaCy to count the number of adverbial modifiers to determine the strength of language used in each essay. I also used SpaCy to determine the overall tense of an essay by subtracting one for each past tense verb and adding one for each present tense verb. I used BERT to convert each sentence into a vector embedding\cite{devlin-etal-2019-bert}. I then calculated the cosine similarity of adjacent sentences to determine coherence of ideas across sentences. I calculated the number of grammatical mistakes in each essay using the python LanguageTool grammar tool\cite{languagetool}. I also measured lexical diversity of writing using the type-token ratio, defined as the number of unique words divided by the number of total words. Finally, I calculated the inverse frequency of words using the wordfreq Python library\cite{wordfreq}.\\
+\tab Since the scales of my data features differed vastly, I standardized the data using z-score normalization. To do so I subtracted the average of the training data from each data point and divided by the standard deviation of the training data. I made sure to use the same mean and standard deviation to standardize both training and testing datasets to prevent data leakage. I am using Sci-kit learn train test split to randomly assign my data\cite{scikit-learn}. I first split into two-thirds train and one-third test. I further divided the two-third train into two-thirds train and one-third validation. Overall, my data were about 45 percent train, 22 percent validation, and 33 percent test.
+
+\begin{table}[h]
+\centering
+\caption{Features}
+\label{tab:my-table}
+\begin{tabular}{lll}
+\toprule
+Feature Name     & Description                 & Type      \\ 
+\midrule
+Sentence Count   & Number of sentences         & Integer   \\
+Word Count       & Number of words             & Integer   \\
+Word Length      & Mean characters per word    & Float   \\
+Valence & VADER sentiment value (higher more positive) & Float [-1.0, 1.0] \\
+Modifiers  & Number of adverb modifiers & Integer \\
+Tense  & Verb count by tense (present pos and past neg) & Integer \\
+Coherence  & Cosine similarity of sentence vectors (higher more similar) & Float [-1.0, 1.0] \\
+Grammar Errors & Number of grammatical errors from LanguageTool & Integer \\
+Lexical Diversity & Type-token ratio (higher more unique words) & Float [0.0, 1.0] \\
+Frequency  & Frequency of word in English language (higher more obscure) & Float [0, 1e6]     \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\section{Baseline}
+\tab The baseline model that I used is a decision tree. I chose to use a decision tree because it is the simplest model that is easy to interpret. Not only are decision trees able to represent feature importances, they can also be easily visualized to determine how those features influence the classification data. For my baseline I am using the entropy criterion. I believe that entropy makes the most intuitive sense as a criterion, which is important for an interpretable model. I also used all features to train the model.\\
+\tab To evaluate the model, I used accuracy and F1 metrics. Accuracy was used to capture overall performance, while F1 was used to capture performance across categories. When assigning grades, both false positives and false negatives can be harmful. Classifying a 1 level essay as a 6 would count as a false negative on a high grade and a false positive on a low grade, both resulting in an assignment receiving a lower grade than what is deserved. Alternatively, classifying a 6 level essay as a 1 would count as a false positive on a high grade and a false negative on a low grade, both resulting in an assignment receiving a higher grade than what is deserved. A higher grade than deserved is harmful to the student, as it does not signal to them that improvement is needed. A lower grade than deserved is also harmful, as a student is unfairly penalized.\\
+\tab The only parameter that I tuned for the decision tree model was max depth. I settled on a max depth of 6, which had a testing accuracy of 56 percent, and testing F1 of 54 percent. Decreasing the max depth decreased both the training and validation accuracy, resulting in too simple a model, underfitting the data. Increasing the max depth caused the training accuracy to increase but validation accuracy to decrease, resulting in too complex a model, overfitting the data.
+
+\begin{table}[h]
+\centering
+\caption{Baseline}
+\label{tab:my-table}
+\begin{tabular}{lllll}
+\toprule
+Max Depth & Training Accuracy & Validation Accuracy & Training F1 & Validation F1\\ 
+\midrule
+1 & 45 & 44 & 30 & 30 \\
+\midrule
+2 & 52 & 53 & 47 & 48 \\
+\midrule
+3 & 55 & 56 & 51 & 52 \\
+\midrule
+4 & 56 & 56 & 54 & 54 \\
+\midrule
+5 & 58 & 56 & 56 & 53 \\
+\midrule
+6 & 59 & 57 & 57 & 55 \\
+\midrule
+7 & 61 & 56 & 60 & 55 \\
+\midrule
+8 & 64 & 54 & 63 & 53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\section{Model Selection}
+\tab My baseline model performed similarly in terms of training and validation accuracy and F1. However, neither metric was particularly high; a sign of underfitting. To address the underfitting of the decision tree baseline, I decided to use a random forest model. Random forests are more complex models than decision trees, but through ensemble learning are able to reduce variance, and thus reduce overfitting. I started with 50 decision trees in the random forest model and incremented the maximum depth value until the validation score began to plateau and the training and validation scores began to diverge. I then incremented the number of trees by 50 and repeated the maximum depth increment procedure. I stopped at 150 trees because neither the validation accuracy nor the validation increased across models with the same depth. I selected the model with 100 trees and a maximum depth of 7 because it had the highest validation accuracy and F1 scores without deviating too far from the training scores. The model I selected had a testing accuracy of 59 percent and testing F1 of 56 percent.\\
+\tab
+
+\begin{table}[h]
+\centering
+\caption{Baseline}
+\label{tab:my-table}
+\begin{tabular}{llllll}
+\toprule
+Num Trees & Max Depth & Training Accuracy & Validation Accuracy & Training F1 & Validation F1\\ 
+\midrule
+50 & 3 & 57 & 56 & 53 & 52 \\
+\midrule
+50 & 4 & 58 & 57 & 53 & 53 \\
+\midrule
+50 & 5 & 60 & 58 & 56 & 55 \\
+\midrule
+50 & 6 & 61 & 58 & 58 & 55 \\
+\midrule
+50 & 7 & 64 & 58 & 61 & 56 \\
+\midrule
+50 & 8 & 67 & 58 & 65 & 56 \\
+\midrule
+100 & 3 & 57 & 56 & 53 & 52 \\
+\midrule
+100 & 4 & 57 & 57 & 53 & 53 \\
+\midrule
+100 & 5 & 59 & 57 & 55 & 54 \\
+\midrule
+100 & 6 & 62 & 58 & 59 & 55 \\
+\midrule
+100 & 7 & 64 & 59 & 62 & 56 \\
+\midrule
+100 & 8 & 67 & 59 & 66 & 56 \\
+\midrule
+150 & 3 & 57 & 57 & 53 & 52 \\
+\midrule
+150 & 4 & 58 & 57 & 53 & 53 \\
+\midrule
+150 & 5 & 59 & 57 & 55 & 54 \\
+\midrule
+150 & 6 & 61 & 58 & 59 & 55 \\
+\midrule
+150 & 7 & 64 & 58 & 62 & 56 \\
+\midrule
+150 & 8 & 68 & 58 & 66 & 56 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Discussion}
+\tab The random forest model performed only marginally better than the decision tree baseline, with two and one percentage improvements in validation accuracy and F1 score, respectively. Both models minimized variance by tuning the max depth parameter to the point of divergence between training and validation metrics. The reasoning behind the random forest model was to reduce bias by introducing a more complex model to better fit the data. The failure of the more complex model to better fit the data can indicate that another model might fit the data better, or can be explained by inherent noise in the data.\\
+
+\begin{table}[h]
+\centering
+\caption{Feature Importances}
+\label{tab:my-table}
+\begin{tabular}{lll}
+\toprule
+Feature & Decision Tree & Random Forest\\ 
+\midrule
+Sentence Count & 0.0 & 0.1589 \\
+\midrule
+Word Count & 0.8066 & 0.3982 \\
+\midrule
+Valence & 0.0 & 0.0222 \\
+\midrule
+Modifiers & 0.0039 & 0.0994 \\
+\midrule
+Tense & 0.0059 & 0.0227 \\
+\midrule
+Coherence & 0.0 & 0.0285 \\
+\midrule
+Grammar & 0.0826 & 0.0425 \\
+\midrule
+Sentence Length & 0.0128 & 0.0442 \\
+\midrule
+Word Length & 0.0755 & 0.0873 \\
+\midrule
+Text-Token Ratio & 0.0090 & 0.0739 \\
+\midrule
+Frequency & 0.0036 & 0.0220 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\tab From the feature importances table it is evident that more than half of splits were decided on word and sentence counts for both models. Word count can serve as a proxy for effort. A shorter essay, for example, can reflect a lack of thought put into an assignment, and vice versa. However, concision is an important aspect of clarity. As such, it is possible for a strong essay to be succinct and a weak essay to circle around the argument. Sentence count, together with word count, make up sentence length. Longer sentences can reflect sophistication by conveying complex ideas. However, effective writing often combines varied sentence lengths. Sentence and word counts convey at times contradictory information about writing quality, which can explain the noise in the data.\\
+\tab Another interpretation of the importances can be one of bias. The ability of word and sentence counts to more effectively classify the data than the other metrics can potentially be explained by grader preference. Perhaps essays of a particular length were more likely to appeal to graders. However, the nature of random forests makes it challenging to determine the exact values of word and sentence counts that were used to categorize the data. The inability to tell how a feature is used in classification is a limitation of the interpretability of the random forest model.\\
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{decisionTreeGraph.png}
+    \caption{Decision Tree Graph}
+    \label{fig:your-label}
+\end{figure}
+\FloatBarrier
+\tab The decision tree model improves on interpretability by including the values upon which data are split. However, even decision trees have limitations to interpretability. Notably, all feature values were standardized to between -1 and 1, inclusive. It can still reasonably be concluded that a word count of -0.808 is less than -0.18. But how many words is a word count of -0.18? The standardization makes it challenging to directly apply the split conditions to the essays and mentally replicate the reasoning of the model. Decision trees also grow exponentially. As is evident from the image above, even at a maximum depth of 6 the 64 leaf nodes can be difficult to read.\\
+\tab As for the effectiveness of the models, classification into six categories can be naively achieved with about 17 percent accuracy. Both the baseline and the random forest models achieved accuracy scores more than three times higher than the naive approach. Despite being much better than guessing, the models only predicted the correct category about half of the time. As such, I would not recommend that either model be used exclusively to evaluate written assignments.\\
+\tab Despite lackluster accuracy performance, the models still have merit. Due the subjective nature of grading, even the assigned essay scores have an inherent noise to them. If the essays were graded again, different graders might reasonably disagree on which score to assign each essay. This noise can be accounted for by a more forgiving performance metric. The decision tree and random forest models achieved 95.13 percent and 95.99 percent adjacent accuracy, respectively. This means that the models predicted within one score of the assigned score over 95 percent of the time.\\
+\tab I further tested the model on essays outside of the dataset. I selected an essay of mine that was well received at a tutorial meeting, and composed another essay by combining sentences from a random sentence generator. I calculated the same features as for the dataset, making sure to standardize using the mean and standard deviation of the training data. The model predicted a score of 4 for my essay and a score of 2 for the randomly generated essay. Further testing is needed to more accurately determine the performance of the models on essays outside of the dataset, but the initial sample is promising.\\
+
+\section{Ablation Study}
+
+\tab For the ablation study, I repeatedly removed the most important feature and retrained each model. I did not retune the hyperparameters for the models. The purpose was to see how dependent the models were on the most important features. This was particularly important because, as previously discussed, the most important features had inherent noise. By removing the most important features, the ablation study also tested how closely the remaining features correlated with essay scores.
+
+\begin{table}[h]
+\centering
+\caption{Decision Tree Ablation}
+\label{tab:my-table}
+\begin{tabular}{llll}
+\toprule
+Removed Feature & New Dominant Feature & Validation Accuracy & Validation F1\\ 
+\midrule
+Word Count & Sentence Count (0.5143) & 54 & 51 \\
+\midrule
+Sentence Count & Modifiers (0.5303) & 49 & 46 \\
+\midrule
+Modifiers & Type-Token Ratio (0.4896) & 44 & 41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\begin{table}[h]
+\centering
+\caption{Random Forest Ablation}
+\label{tab:my-table}
+\begin{tabular}{llll}
+\toprule
+Removed Feature & New Dominant Feature & Validation Accuracy & Validation F1\\ 
+\midrule
+Word Count & Sentence Count (0.3188) & 56 & 53 \\
+\midrule
+Sentence Count & Modifiers (0.3584) & 52 & 49 \\
+\midrule
+Modifiers & Type-Token Ratio (0.3585) & 47 & 43 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\tab Though accuracy and F1 scores decreased, both the decision tree baseline and random forest models continued to outperform naive guessing by a factor of 2-3. This suggests that, while important, features other than word count, sentence count, and modifiers, can similarly predict essay scores. Achieving similar results without retuning hyperparameters further suggests robustness of the models.\\
+\tab It is important to note that the random forest model was more robust than the decision tree baseline, scoring consistently higher on validation accuracy and F1 scores. This can be explained by the lower importance of dominant features in the random forest model. The decision tree algorithm is exhaustive. If a specific feature is more predictive than the rest, it dominates split criteria, resulting in a sparser model. The use of bootstrapping and random feature selection at each split in a random forest distributes feature importance across many features. The most predictive feature might not even be in the subset of available features to split on. Less reliance on the dominant feature resulted in better performance when the feature was removed.
+
+\section{Closing}
+
+\tab The top entry in the Learning Agency Lab Automated Essay Scoring 2.0 competition achieved an accuracy of 84 percent, proving that there exist models that better fit the data. However, the winning entry utilized DeBERTa, a transformer-based deep learning model trained on vectorized representations of the essays. Although more accurate, such a model is very difficult to interpret. Interpretability allows users to understand not only how successful an essay is, but also why. The reason behind a particular grade is important because grades serve as a form of feedback to help students learn.\\
+\tab Though my suggested approach is multiple times better than naive guessing, particularly achieving high adjacent accuracy, further work can be done to determine features that better capture qualities of good writing. The 84 percent accuracy of the winning entry can represent the noise floor for the data. An ideal combination of features in an interpretable model could theoretically perform at least as well as the deep learning approach. However, the dataset has limitations. Without prompts, it is difficult to assess essay relevance. For the same reason, it is difficult to incorporate context-specific bias indicators.\\
+\tab The overarching issue is one of scope. An instructor would not apply the same grading standards to a middle school assignment as to a college paper. Likewise, the criteria for a creative writing assignment would not be the same as for a mathematical proof. The heavy reliance of features on context pose the question, to what extent is it possible to assess universal qualities of good writing?\\
+\tab Practically, instructors seeking to implement autograders can do so within a specific context. An autograder can be specific to a class, or even an assignment within the class. The more narrow the context, the more specifically the features can be tailored to the given assignment. This practical solution also encounters a practical problem. Notably, the narrower the scope, the fewer essays there will be to train on. A small sample size can introduce further problems if the grade distribution is uneven. Further work needs to be done to assess how effectively transfer learning can be applied to the proposed interpretable essay grading models.\\
+\tab One shortcoming of this project is the potential selection bias in effect. In order to implement the autograder it is necessary to know which biases to test for. Arguably, instructors looking to implement such a system actively monitor their own biases. Conversely, the instructors hesitant to implement a bias detection autograder may not be willing to change their prejudices. As such. I am not sure how effective such a tool would be in the real world. Further work is needed to be done to determine how to most effectively promote and implement bias detection autograders.
+
+\bibliography{references}
+\bibliographystyle{plain}
+
+\end{document}
